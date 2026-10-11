@@ -38,7 +38,7 @@ from io import BytesIO, FileIO, IOBase
 from itertools import compress
 from pathlib import Path
 from re import Pattern
-from types import TracebackType
+from types import MethodType, TracebackType
 from typing import (
     IO,
     Any,
@@ -2017,6 +2017,51 @@ class PdfWriter(PdfDocCommon):
     ) -> None:
         page = cast(DictionaryObject, page.get_object())
         if PG.ANNOTS in page:
+            if (
+                subtypes is None
+                and (type(page) is PageObject or type(page) is DictionaryObject)
+                and type(self) is PdfWriter
+            ):
+                annotations = dict.get(page, PG.ANNOTS)
+                if (
+                    type(annotations) is ArrayObject
+                    and len(annotations) > 32
+                    and type(annotations.get_object) is MethodType
+                    and annotations.get_object.__func__ is PdfObject.get_object
+                    and annotations.get_object.__self__ is annotations
+                    and type(self._objects) is list
+                    and type(self.get_object) is MethodType
+                    and self.get_object.__func__ is PdfWriter.get_object
+                    and self.get_object.__self__ is self
+                    and all(
+                        (type(an) is DictionaryObject or type(an) is IndirectObject)
+                        and type(an.get_object) is MethodType
+                        and an.get_object.__func__ is (
+                            PdfObject.get_object if type(an) is DictionaryObject else IndirectObject.get_object
+                        )
+                        and an.get_object.__self__ is an
+                        and (
+                            type(an) is DictionaryObject
+                            or (
+                                isinstance(an, IndirectObject)
+                                and an.pdf is self
+                                and type(an.idnum) is int
+                                and type(an.generation) is int
+                            )
+                        )
+                        for an in annotations
+                    )
+                ):
+                    removed = 0
+                    try:
+                        for an in annotations:
+                            an.get_object()
+                            if isinstance(an, IndirectObject):
+                                self._objects[an.idnum - 1] = NullObject()
+                            removed += 1
+                    finally:
+                        del annotations[:removed]
+                    return
             i = 0
             while i < len(cast(ArrayObject, page[PG.ANNOTS])):
                 an = cast(ArrayObject, page[PG.ANNOTS])[i]
